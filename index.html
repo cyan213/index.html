@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>蓄电池健康状态（SOH）预测 - 机器学习完整流程</title>
+    <!-- Chart.js 绘图库 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: system-ui, 'Segoe UI', 'Helvetica Neue', sans-serif;
+        }
+        body {
+            background: #f0f4f8;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 28px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.05);
+            overflow: hidden;
+            padding: 24px 30px;
+        }
+        h1 {
+            font-size: 1.8rem;
+            margin: 0 0 0.2rem 0;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        h1 small {
+            font-size: 0.75rem;
+            background: #e6f0ff;
+            padding: 4px 12px;
+            border-radius: 40px;
+            color: #1e40af;
+        }
+        .sub {
+            border-left: 4px solid #3b82f6;
+            padding-left: 18px;
+            margin: 16px 0 24px 0;
+            color: #2c3e66;
+        }
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 28px;
+            margin: 24px 0;
+        }
+        .card {
+            background: #ffffff;
+            border-radius: 24px;
+            border: 1px solid #e2edf7;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.02);
+            padding: 20px;
+            transition: 0.2s;
+        }
+        .card h3 {
+            margin-top: 0;
+            margin-bottom: 16px;
+            font-weight: 600;
+            font-size: 1.25rem;
+            border-bottom: 2px solid #eef2ff;
+            padding-bottom: 8px;
+        }
+        .metrics {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin: 20px 0;
+        }
+        .metric-box {
+            flex: 1;
+            background: #f9fafc;
+            border-radius: 20px;
+            padding: 12px 12px;
+            text-align: center;
+            border: 1px solid #e2e8f0;
+        }
+        .metric-value {
+            font-size: 1.7rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .metric-label {
+            font-size: 0.8rem;
+            color: #475569;
+            margin-top: 6px;
+        }
+        button {
+            background: #3b82f6;
+            border: none;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 40px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: 0.2s;
+            font-size: 0.9rem;
+        }
+        button:hover {
+            background: #2563eb;
+            transform: scale(0.98);
+        }
+        .input-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .input-field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .input-field label {
+            font-weight: 500;
+            font-size: 0.8rem;
+            color: #334155;
+        }
+        input {
+            padding: 10px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 16px;
+            font-size: 0.9rem;
+        }
+        input:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 2px rgba(59,130,246,0.2);
+        }
+        .result {
+            background: #eef2ff;
+            padding: 16px;
+            border-radius: 24px;
+            text-align: center;
+            margin-top: 20px;
+        }
+        .prediction-number {
+            font-size: 2.2rem;
+            font-weight: 800;
+            color: #1e40af;
+        }
+        footer {
+            text-align: center;
+            margin-top: 32px;
+            font-size: 0.75rem;
+            color: #6c757d;
+            border-top: 1px solid #e2e8f0;
+            padding-top: 20px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.75rem;
+        }
+        th, td {
+            padding: 8px 6px;
+            text-align: center;
+            border-bottom: 1px solid #eef2ff;
+        }
+        th {
+            background: #f8fafc;
+            position: sticky;
+            top: 0;
+        }
+        .scroll-table {
+            max-height: 280px;
+            overflow-y: auto;
+            border-radius: 16px;
+            border: 1px solid #eef2ff;
+        }
+        .status-badge {
+            background: #dcfce7;
+            color: #15803d;
+            padding: 2px 12px;
+            border-radius: 30px;
+            font-size: 0.7rem;
+            display: inline-block;
+        }
+        hr {
+            margin: 20px 0;
+            border: none;
+            border-top: 1px solid #e2e8f0;
+        }
+        @media (max-width: 800px) {
+            .grid-2 { grid-template-columns: 1fr; }
+            .container { padding: 16px; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>
+        🔋 蓄电池健康状态（SOH）预测
+        <small>机器学习 · 线性回归 + 超参数调优</small>
+    </h1>
+    <div class="sub">
+        基于充放电循环数据，完整实现数据预处理、特征工程、训练/验证/测试集划分、模型调优、性能评估与单点预测。
+    </div>
+
+    <div class="grid-2">
+        <!-- 左：数据预览 + 模型评估 -->
+        <div>
+            <div class="card">
+                <h3>📊 数据集预览（前20行）</h3>
+                <div class="scroll-table">
+                    <table id="data-table">
+                        <thead>
+                            <tr><th>Cycle</th><th>Voltage(V)</th><th>Current(A)</th><th>Temp(℃)</th><th>Capacity(Ah)</th><th>SOH(%)</th></tr>
+                        </thead>
+                        <tbody id="data-tbody"></tbody>
+                    </table>
+                </div>
+                <div style="margin-top: 12px; text-align: right;">
+                    <span class="status-badge">✔ 模拟500个循环数据</span>
+                </div>
+            </div>
+
+            <div class="card" style="margin-top: 20px;">
+                <h3>📈 模型性能（测试集）</h3>
+                <div class="metrics">
+                    <div class="metric-box"><div class="metric-value" id="mse-val">--</div><div class="metric-label">均方误差 (MSE)</div></div>
+                    <div class="metric-box"><div class="metric-value" id="mae-val">--</div><div class="metric-label">平均绝对误差 (MAE)</div></div>
+                    <div class="metric-box"><div class="metric-value" id="r2-val">--</div><div class="metric-label">决定系数 (R²)</div></div>
+                </div>
+                <p style="font-size:0.75rem; color:#475569;">✅ 超参数调优：在验证集上选择最佳学习率 (0.005~0.05) 与迭代次数 (1000~3000)</p>
+                <button id="retrain-btn">🔄 重新训练模型（含调优）</button>
+                <span id="train-status" style="margin-left: 12px; font-size:0.8rem;"></span>
+            </div>
+        </div>
+
+        <!-- 右：可视化 + 单点预测 -->
+        <div>
+            <div class="card">
+                <h3>🔍 真实值 vs 预测值（测试集）</h3>
+                <canvas id="scatterChart" width="400" height="320" style="width:100%; height:auto;"></canvas>
+            </div>
+
+            <div class="card" style="margin-top: 20px;">
+                <h3>🧪 单点预测（输入当前电池参数）</h3>
+                <div class="input-group">
+                    <div class="input-field"><label>循环次数 (Cycle)</label><input type="number" id="pred-cycle" value="150" step="1"></div>
+                    <div class="input-field"><label>电压 (V)</label><input type="number" id="pred-voltage" value="3.52" step="0.01"></div>
+                    <div class="input-field"><label>电流 (A)</label><input type="number" id="pred-current" value="19.5" step="0.1"></div>
+                    <div class="input-field"><label>温度 (℃)</label><input type="number" id="pred-temp" value="26.5" step="0.1"></div>
+                    <div class="input-field"><label>容量 (Ah)</label><input type="number" id="pred-capacity" value="85.2" step="0.1"></div>
+                </div>
+                <button id="predict-btn" style="width:100%;">🔮 预测健康状态 SOH</button>
+                <div id="prediction-result" class="result">
+                    <span style="font-weight:500;">预测结果</span><br>
+                    <span class="prediction-number" id="soh-predicted">--</span><span class="prediction-number" style="font-size:1.2rem;"> %</span>
+                    <div id="soh-advice" style="margin-top: 8px; font-size:0.85rem;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <footer>
+        ⚡ 线性回归模型 | 数据划分：训练70% / 验证15% / 测试15% | 特征工程：容量衰减率、电压变化、电流倍率、温度变化、滑动窗口均值（窗口=3）
+    </footer>
+</div>
+
+<script>
+    // ----------------------------- 1. 生成模拟数据集（符合题目字段） -----------------------------
+    function generateDataset(n = 500) {
+        const ratedCapacity = 100.0;
+        const cycles = Array.from({ length: n }, (_, i) => i + 1);
+        const capacity = [];
+        const soh = [];
+        const voltage = [];
+        const current = [];
+        const temperature = [];
+
+        for (let i = 0; i < n; i++) {
+            let c = cycles[i];
+            // 容量衰减：线性项 + 平方根加速项 + 噪声
+            let cap = ratedCapacity + (-0.08 * c) + (-5 * Math.sqrt(c / 50)) + (Math.random() - 0.5) * 0.8;
+            cap = Math.min(ratedCapacity, Math.max(50, cap));
+            capacity.push(cap);
+            soh.push(cap / ratedCapacity * 100);
+            // 电压：基础3.6V + 正弦波动 - 缓慢下降 + 噪声
+            let v = 3.6 + 0.05 * Math.sin(c / 100) - 0.001 * c + (Math.random() - 0.5) * 0.04;
+            voltage.push(v);
+            // 电流：均值20A，正弦波动+噪声
+            let curr = 20 + 5 * Math.sin(c / 80) + (Math.random() - 0.5) * 1.0;
+            current.push(curr);
+            // 温度：25°C + 正弦波动 + 微小上升趋势 + 噪声
+            let temp = 25 + 3 * Math.sin(c / 60) + 0.01 * c + (Math.random() - 0.5) * 0.6;
+            temperature.push(temp);
+        }
+        return { cycles, voltage, current, temperature, capacity, soh };
+    }
+
+    // ----------------------------- 2. 特征工程 -----------------------------
+    function buildFeatures(data) {
+        const n = data.cycles.length;
+        const features = [];
+        const initCapacity = data.capacity[0];
+        const meanCurrent = data.current.reduce((a, b) => a + b, 0) / n;
+
+        for (let i = 0; i < n; i++) {
+            // 容量衰减率
+            const decayRate = (initCapacity - data.capacity[i]) / initCapacity;
+            // 电压变化（与前一个样本的差值）
+            const voltChange = i === 0 ? 0 : data.voltage[i] - data.voltage[i-1];
+            // 电流倍率
+            const currentRatio = data.current[i] / meanCurrent;
+            // 温度变化
+            const tempChange = i === 0 ? 0 : data.temperature[i] - data.temperature[i-1];
+            // 滑动窗口均值（窗口=3）
+            let voltRoll = data.voltage[i];
+            let currRoll = data.current[i];
+            let tempRoll = data.temperature[i];
+            if (i >= 2) {
+                voltRoll = (data.voltage[i-2] + data.voltage[i-1] + data.voltage[i]) / 3;
+                currRoll = (data.current[i-2] + data.current[i-1] + data.current[i]) / 3;
+                tempRoll = (data.temperature[i-2] + data.temperature[i-1] + data.temperature[i]) / 3;
+            } else if (i === 1) {
+                voltRoll = (data.voltage[0] + data.voltage[1]) / 2;
+                currRoll = (data.current[0] + data.current[1]) / 2;
+                tempRoll = (data.temperature[0] + data.temperature[1]) / 2;
+            }
+
+            features.push({
+                Cycle: data.cycles[i],
+                Voltage: data.voltage[i],
+                Current: data.current[i],
+                Temperature: data.temperature[i],
+                Capacity: data.capacity[i],
+                Capacity_decay_rate: decayRate,
+                Voltage_change: voltChange,
+                Current_ratio: currentRatio,
+                Temp_change: tempChange,
+                Voltage_rolling_mean: voltRoll,
+                Current_rolling_mean: currRoll,
+                Temperature_rolling_mean: tempRoll
+            });
+        }
+        return features;
+    }
+
+    // 将特征数组转为矩阵 [样本数, 特征数] 和 目标数组
+    function extractMatrix(features, targetSOH) {
+        const keys = [
+            'Cycle', 'Voltage', 'Current', 'Temperature', 'Capacity',
+            'Capacity_decay_rate', 'Voltage_change', 'Current_ratio', 'Temp_change',
+            'Voltage_rolling_mean', 'Current_rolling_mean', 'Temperature_rolling_mean'
+        ];
+        const X = features.map(f => keys.map(k => f[k]));
+        const y = targetSOH.slice();
+        return { X, y, featureNames: keys };
+    }
+
+    // 划分数据集 (训练70%，验证15%，测试15%)
+    function trainValTestSplit(X, y, trainRatio = 0.7, valRatio = 0.15, randomSeed = 42) {
+        const indices = Array.from({ length: X.length }, (_, i) => i);
+        // 伪随机打乱
+        function shuffle(arr, seed) {
+            let a = [...arr];
+            let m = a.length;
+            while (m) {
+                m--;
+                let r = Math.floor(seededRandom(seed + m) * (m + 1));
+                [a[m], a[r]] = [a[r], a[m]];
+            }
+            return a;
+        }
+        function seededRandom(seed) {
+            let x = Math.sin(seed) * 10000;
+            return x - Math.floor(x);
+        }
+        const shuffled = shuffle(indices, randomSeed);
+        const trainEnd = Math.floor(X.length * trainRatio);
+        const valEnd = trainEnd + Math.floor(X.length * valRatio);
+        const trainIdx = shuffled.slice(0, trainEnd);
+        const valIdx = shuffled.slice(trainEnd, valEnd);
+        const testIdx = shuffled.slice(valEnd);
+        const X_train = trainIdx.map(i => X[i]);
+        const y_train = trainIdx.map(i => y[i]);
+        const X_val = valIdx.map(i => X[i]);
+        const y_val = valIdx.map(i => y[i]);
+        const X_test = testIdx.map(i => X[i]);
+        const y_test = testIdx.map(i => y[i]);
+        return { X_train, y_train, X_val, y_val, X_test, y_test };
+    }
+
+    // 标准化（fit on train, transform on val & test）
+    function standardize(X_train, X_val, X_test) {
+        const dim = X_train[0].length;
+        const mean = new Array(dim).fill(0);
+        const std = new Array(dim).fill(0);
+        for (let i = 0; i < X_train.length; i++) {
+            for (let j = 0; j < dim; j++) mean[j] += X_train[i][j];
+        }
+        for (let j = 0; j < dim; j++) mean[j] /= X_train.length;
+        for (let i = 0; i < X_train.length; i++) {
+            for (let j = 0; j < dim; j++) std[j] += (X_train[i][j] - mean[j]) ** 2;
+        }
+        for (let j = 0; j < dim; j++) std[j] = Math.sqrt(std[j] / X_train.length) + 1e-8;
+        const X_train_norm = X_train.map(row => row.map((val, j) => (val - mean[j]) / std[j]));
+        const X_val_norm = X_val.map(row => row.map((val, j) => (val - mean[j]) / std[j]));
+        const X_test_norm = X_test.map(row => row.map((val, j) => (val - mean[j]) / std[j]));
+        return { X_train_norm, X_val_norm, X_test_norm, mean, std };
+    }
+
+    // ----------------------------- 3. 线性回归模型（梯度下降） -----------------------------
+    class LinearRegression {
+        constructor(lr = 0.01, epochs = 2000) {
+            this.lr = lr;
+            this.epochs = epochs;
+            this.weights = null;
+            this.bias = 0;
+        }
+        fit(X, y) {
+            const n = X.length;
+            const m = X[0].length;
+            this.weights = new Array(m).fill(0);
+            this.bias = 0;
+            for (let epoch = 0; epoch < this.epochs; epoch++) {
+                let y_pred = X.map(x => this.predictOne(x));
+                let dw = new Array(m).fill(0);
+                let db = 0;
+                for (let i = 0; i < n; i++) {
+                    const error = y_pred[i] - y[i];
+                    for (let j = 0; j < m; j++) dw[j] += error * X[i][j];
+                    db += error;
+                }
+                for (let j = 0; j < m; j++) this.weights[j] -= this.lr * dw[j] / n;
+                this.bias -= this.lr * db / n;
+            }
+        }
+        predictOne(x) {
+            let sum = this.bias;
+            for (let i = 0; i < this.weights.length; i++) sum += this.weights[i] * x[i];
+            return sum;
+        }
+        predict(X) {
+            return X.map(x => this.predictOne(x));
+        }
+        mse(X, y) {
+            const preds = this.predict(X);
+            let sum = 0;
+            for (let i = 0; i < y.length; i++) sum += (preds[i] - y[i]) ** 2;
+            return sum / y.length;
+        }
+    }
+
+    // 评估指标
+    function computeMetrics(y_true, y_pred) {
+        const n = y_true.length;
+        const mse = y_true.reduce((sum, val, i) => sum + (val - y_pred[i]) ** 2, 0) / n;
+        const mae = y_true.reduce((sum, val, i) => sum + Math.abs(val - y_pred[i]), 0) / n;
+        const meanY = y_true.reduce((a, b) => a + b, 0) / n;
+        const ssTot = y_true.reduce((sum, val) => sum + (val - meanY) ** 2, 0);
+        const ssRes = y_true.reduce((sum, val, i) => sum + (val - y_pred[i]) ** 2, 0);
+        const r2 = 1 - ssRes / ssTot;
+        return { mse, mae, r2 };
+    }
+
+    // ----------------------------- 4. 超参数调优（在验证集上） -----------------------------
+    function hyperparameterTuning(X_train_norm, y_train, X_val_norm, y_val) {
+        const learningRates = [0.005, 0.01, 0.02, 0.05];
+        const epochsList = [1000, 2000, 3000];
+        let bestMSE = Infinity;
+        let bestParams = { lr: 0.01, epochs: 2000 };
+        let bestModel = null;
+
+        for (const lr of learningRates) {
+            for (const epochs of epochsList) {
+                const model = new LinearRegression(lr, epochs);
+                model.fit(X_train_norm, y_train);
+                const valMSE = model.mse(X_val_norm, y_val);
+                if (valMSE < bestMSE) {
+                    bestMSE = valMSE;
+                    bestParams = { lr, epochs };
+                    bestModel = model;
+                }
+            }
+        }
+        return { bestModel, bestParams, bestMSE };
+    }
+
+    // ----------------------------- 全局变量 -----------------------------
+    let currentModel = null;
+    let currentScaler = { mean: null, std: null };
+    let currentXTestNorm = null;
+    let currentYTest = null;
+    let scatterChart = null;
+    let currentRawData = null;
+
+    // 渲染表格
+    function renderTable(data) {
+        const tbody = document.getElementById('data-tbody');
+        tbody.innerHTML = '';
+        const rows = Math.min(data.cycles.length, 20);
+        for (let i = 0; i < rows; i++) {
+            const tr = tbody.insertRow();
+            tr.insertCell(0).innerText = data.cycles[i].toFixed(0);
+            tr.insertCell(1).innerText = data.voltage[i].toFixed(3);
+            tr.insertCell(2).innerText = data.current[i].toFixed(2);
+            tr.insertCell(3).innerText = data.temperature[i].toFixed(1);
+            tr.insertCell(4).innerText = data.capacity[i].toFixed(2);
+            tr.insertCell(5).innerText = data.soh[i].toFixed(1);
+        }
+    }
+
+    // 主训练流程
+    async function trainFullPipeline() {
+        const statusSpan = document.getElementById('train-status');
+        statusSpan.innerText = '🔄 生成数据...';
+        // 1. 生成原始数据
+        const rawData = generateDataset(500);
+        currentRawData = rawData;
+        renderTable(rawData);
+
+        statusSpan.innerText = '🔧 特征工程...';
+        const features = buildFeatures(rawData);
+        const { X, y } = extractMatrix(features, rawData.soh);
+
+        statusSpan.innerText = '📊 划分数据集 (70%训练, 15%验证, 15%测试)...';
+        const { X_train, y_train, X_val, y_val, X_test, y_test } = trainValTestSplit(X, y, 0.7, 0.15, 42);
+
+        statusSpan.innerText = '⚙️ 标准化处理...';
+        const { X_train_norm, X_val_norm, X_test_norm, mean, std } = standardize(X_train, X_val, X_test);
+        currentScaler = { mean, std };
+        currentXTestNorm = X_test_norm;
+        currentYTest = y_test;
+
+        statusSpan.innerText = '🔍 超参数调优 (验证集网格搜索)...';
+        const { bestModel, bestParams, bestMSE } = hyperparameterTuning(X_train_norm, y_train, X_val_norm, y_val);
+        currentModel = bestModel;
+        statusSpan.innerText = `✅ 调优完成 | 最佳学习率=${bestParams.lr}, 迭代次数=${bestParams.epochs} | 验证集MSE=${bestMSE.toFixed(4)}`;
+
+        // 在测试集上评估
+        const y_pred = bestModel.predict(X_test_norm);
+        const metrics = computeMetrics(y_test, y_pred);
+        document.getElementById('mse-val').innerText = metrics.mse.toFixed(4);
+        document.getElementById('mae-val').innerText = metrics.mae.toFixed(4);
+        document.getElementById('r2-val').innerText = metrics.r2.toFixed(4);
+
+        // 绘制散点图
+        if (scatterChart) scatterChart.destroy();
+        const ctx = document.getElementById('scatterChart').getContext('2d');
+        scatterChart = new Chart(ctx, {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: '预测 vs 真实',
+                    data: y_test.map((real, idx) => ({ x: real, y: y_pred[idx] })),
+                    backgroundColor: '#3b82f6',
+                    pointRadius: 3,
+                    pointHoverRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                scales: {
+                    x: { title: { display: true, text: '真实 SOH (%)' }, min: 50, max: 105 },
+                    y: { title: { display: true, text: '预测 SOH (%)' }, min: 50, max: 105 }
+                },
+                plugins: {
+                    tooltip: { callbacks: { label: (ctx) => `真实: ${ctx.parsed.x.toFixed(1)}%  预测: ${ctx.parsed.y.toFixed(1)}%` } }
+                }
+            }
+        });
+
+        setTimeout(() => { statusSpan.innerText = ''; }, 2000);
+    }
+
+    // 单点预测
+    function predictSingle() {
+        if (!currentModel || !currentScaler.mean || !currentRawData) {
+            alert('模型尚未训练完成，请稍后或点击重新训练');
+            return;
+        }
+        const cycle = parseFloat(document.getElementById('pred-cycle').value);
+        const voltage = parseFloat(document.getElementById('pred-voltage').value);
+        const current = parseFloat(document.getElementById('pred-current').value);
+        const temp = parseFloat(document.getElementById('pred-temp').value);
+        const capacity = parseFloat(document.getElementById('pred-capacity').value);
+
+        const initCapacity = currentRawData.capacity[0];
+        const meanCurrent = currentRawData.current.reduce((a, b) => a + b, 0) / currentRawData.current.length;
+        const decayRate = (initCapacity - capacity) / initCapacity;
+        const voltageChange = 0;       // 单点无法计算历史变化，填0
+        const currentRatio = current / meanCurrent;
+        const tempChange = 0;
+        // 滑动窗口均值：单点用自身近似
+        const voltRoll = voltage;
+        const currRoll = current;
+        const tempRoll = temp;
+
+        const featureVector = [
+            cycle, voltage, current, temp, capacity,
+            decayRate, voltageChange, currentRatio, tempChange,
+            voltRoll, currRoll, tempRoll
+        ];
+
+        // 标准化
+        const normVec = featureVector.map((val, idx) => (val - currentScaler.mean[idx]) / currentScaler.std[idx]);
+        const pred = currentModel.predictOne(normVec);
+        const finalSOH = Math.min(100, Math.max(50, pred));
+        document.getElementById('soh-predicted').innerText = finalSOH.toFixed(1);
+        const adviceDiv = document.getElementById('soh-advice');
+        if (finalSOH < 70) adviceDiv.innerHTML = '⚠️ 电池健康状态较低，建议考虑更换。';
+        else if (finalSOH < 85) adviceDiv.innerHTML = 'ℹ️ 电池健康状态一般，可继续使用但需关注。';
+        else adviceDiv.innerHTML = '✅ 电池健康状态良好！';
+    }
+
+    // 初始化
+    window.onload = async () => {
+        await trainFullPipeline();
+        document.getElementById('retrain-btn').addEventListener('click', async () => {
+            await trainFullPipeline();
+        });
+        document.getElementById('predict-btn').addEventListener('click', predictSingle);
+    };
+</script>
+</body>
+</html>
